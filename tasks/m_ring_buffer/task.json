@@ -1,0 +1,2 @@
+{"family": "ring_buffer", "kind": "memory", "issue": "The command history built on Ring loses entries with some capacities, and AddressSanitizer reports memory errors for some sequences of pushes, pops and copies. The comments in include/ring.hpp and include/history.hpp state the intended behavior, for the whole public interface and not only the parts the tests use today. Make the project match them.", "editable": ["include/ring.hpp", "include/history.hpp", "src/history.cpp"], "visible_tests": 7, "hidden_tests": 9, "sanitized": true}
+

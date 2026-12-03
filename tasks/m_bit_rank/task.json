@@ -1,0 +1,2 @@
+{"family": "bit_rank", "kind": "memory", "issue": "BitSeq gets an AddressSanitizer heap-buffer-overflow report on some rank queries, and select1 returns a position that holds no one bit when the answer lies in a later word. We have also seen counts go wrong after a sequence was resized or inverted, but have no small reproduction for that. The comments in include/bit_seq.hpp state the rules for every member and every index. Make the implementation follow them.", "editable": ["src/bit_seq.cpp", "include/bit_seq.hpp"], "visible_tests": 8, "hidden_tests": 9, "sanitized": true}
+

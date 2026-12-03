@@ -1,0 +1,2 @@
+{"family": "base64_codec", "kind": "memory", "issue": "b64_encode drops data for some input lengths, and decoding text that ends in padding gets an AddressSanitizer heap-buffer-overflow report. The decoder is also supposed to be strict about what it accepts, and we suspect it lets some malformed text through. include/b64.hpp states exactly which text is valid and what each function returns and may write. Make the implementation match it.", "editable": ["src/b64.cpp"], "visible_tests": 6, "hidden_tests": 8, "sanitized": true}
+

@@ -1,0 +1,2 @@
+{"family": "string_intern", "kind": "memory", "issue": "Programs using InternPool and Config read garbage through the string views they get back, and AddressSanitizer reports use after free. The comments in include/intern.hpp and include/config.hpp state what callers may rely on, for every operation the classes support. Make the project keep those promises.", "editable": ["include/intern.hpp", "include/config.hpp", "src/intern.cpp", "src/config.cpp"], "visible_tests": 5, "hidden_tests": 7, "sanitized": true}
+

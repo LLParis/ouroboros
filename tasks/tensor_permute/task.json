@@ -1,0 +1,1 @@
+{"family": "tensor", "kind": "numeric", "issue": "Tensor::permute and Tensor::contract in src/tensor.cpp give wrong answers for tensors of rank 3 and up. The comments in include/tensor.hpp state the intended behavior, including the errors that must be thrown. Make the implementation match them.", "editable": ["src/tensor.cpp"], "visible_tests": 5, "hidden_tests": 7}

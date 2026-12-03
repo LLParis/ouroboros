@@ -1,0 +1,1 @@
+{"family": "cache", "kind": "memory", "issue": "LruCache in src/lru.cpp misbehaves under load and AddressSanitizer reports memory errors. The comments in include/lru.hpp state the intended behavior. Fix the implementation.", "editable": ["src/lru.cpp", "include/lru.hpp"], "visible_tests": 4, "hidden_tests": 6, "sanitized": true}

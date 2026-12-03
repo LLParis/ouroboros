@@ -1,0 +1,2 @@
+{"family": "expr_eval", "kind": "logic", "issue": "evaluate() gives wrong answers for some longer expressions, and some inputs crash the program instead of reporting an error. include/expr.hpp gives the grammar, the arithmetic rules and the errors. Make the evaluator follow it for every input.", "editable": ["src/expr.cpp", "include/expr.hpp"], "visible_tests": 6, "hidden_tests": 6}
+

@@ -1,0 +1,2 @@
+{"family": "weighted_dsu", "kind": "logic", "issue": "WeightedDsu, a union-find that also tracks the difference between elements of a set, reports wrong differences after some merges and some lookups. include/weighted_dsu.hpp states what every function returns. Make the implementation match it.", "editable": ["src/weighted_dsu.cpp", "include/weighted_dsu.hpp"], "visible_tests": 5, "hidden_tests": 6}
+

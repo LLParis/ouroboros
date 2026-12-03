@@ -1,0 +1,2 @@
+{"family": "indexed_heap", "kind": "logic", "issue": "IndexedHeap, the priority queue behind a shortest path routine, sometimes returns entries out of order and sometimes loses track of an entry after other entries were removed. include/indexed_heap.hpp states the contract for every operation, including its errors. Make the implementation match it.", "editable": ["src/indexed_heap.cpp", "include/indexed_heap.hpp"], "visible_tests": 6, "hidden_tests": 6}
+

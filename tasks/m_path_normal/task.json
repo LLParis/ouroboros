@@ -1,0 +1,2 @@
+{"family": "path_normal", "kind": "memory", "issue": "normalize_path() returns an empty string for some paths, and path_components() gets an AddressSanitizer heap-use-after-free report on longer paths. We have also had reports of wrong answers from join_paths() and is_inside(), and for paths with several \"..\" steps in a row, but without exact cases. include/pathnorm.hpp gives the complete rules for all four functions. Make the implementation follow them.", "editable": ["src/pathnorm.cpp"], "visible_tests": 8, "hidden_tests": 9, "sanitized": true}
+

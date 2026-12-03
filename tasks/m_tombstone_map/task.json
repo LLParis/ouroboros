@@ -1,0 +1,2 @@
+{"family": "hash_map", "kind": "memory", "issue": "StrMap, an open addressing hash map, gives wrong lookups once keys have been erased, and some workloads never finish or get reports from the sanitizers. It must behave like std::map for any sequence of operations and any keys, run clean under AddressSanitizer and UndefinedBehaviorSanitizer, and keep the capacity promise in include/strmap.hpp. Make the project match that.", "editable": ["include/strmap.hpp", "src/strmap.cpp"], "visible_tests": 5, "hidden_tests": 6, "sanitized": true}
+

@@ -1,0 +1,1 @@
+{"family": "smoke", "kind": "runtime", "issue": "add() returns the wrong value.", "editable": ["src/add.cpp"], "visible_tests": 2, "hidden_tests": 2}

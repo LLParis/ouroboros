@@ -1,0 +1,7 @@
+__pycache__/
+.pytest_cache/
+*.pyc
+tasks/_authoring/
+results/**/workspace/
+results/**/*.tmp
+results/
