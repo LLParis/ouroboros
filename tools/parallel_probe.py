@@ -15,6 +15,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -71,24 +72,35 @@ def main() -> int:
         messages = [{"role": "system", "content": spec["prompts"]["patch"]}, {"role": "user", "content": chat["base"]}]
         jobs.append((task, messages, 7700 + i))
     llm = OllamaLLM()
-    peak = [gpu_memory_mib()]
+    samples = [gpu_memory_mib()]
+    done = threading.Event()
+
+    def watch():  # GPU memory once a second while requests run, so the peak covers both slots decoding at once
+        while not done.wait(1.0):
+            samples.append(gpu_memory_mib())
 
     def one(job):
         task, messages, seed = job
         start = time.time()
         reply = llm.chat(messages, seed, params, "patch")
-        peak[0] = max(peak[0], gpu_memory_mib())
         return {"task": task, "seconds": round(time.time() - start, 1), "cached": reply.cached,
                 "tokens_in": getattr(reply, "tokens_in", None), "tokens_out": getattr(reply, "tokens_out", None)}
 
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
     start = time.time()
-    with ThreadPoolExecutor(max_workers=args.concurrency) as pool:
-        results = list(pool.map(one, jobs))
+    try:
+        with ThreadPoolExecutor(max_workers=args.concurrency) as pool:
+            results = list(pool.map(one, jobs))
+    finally:
+        done.set()
+        watcher.join()
     wall = time.time() - start
+    peak = [max(samples)]
     out_tokens = sum(r["tokens_out"] or 0 for r in results)
     summary = {"label": args.label, "concurrency": args.concurrency, "requests": len(results), "wall_seconds": round(wall, 1),
                "tokens_out": out_tokens, "tokens_out_per_second": round(out_tokens / wall, 2),
-               "peak_gpu_mib": peak[0], "gpu_total_mib": gpu_total_mib(),
+               "peak_gpu_mib": peak[0], "gpu_samples": len(samples), "gpu_total_mib": gpu_total_mib(),
                "any_cached": any(r["cached"] for r in results), "results": results}
     out = ROOT / args.out
     out.mkdir(parents=True, exist_ok=True)

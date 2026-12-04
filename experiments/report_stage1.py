@@ -51,6 +51,32 @@ def load_runs_for_spec(runs_root: Path, spec: str, task_ids: set[str] | None = N
     return out
 
 
+def split_seed_null(six: dict[str, list[int]], rng: random.Random, reps: int = 10000) -> dict[str, float]:
+    """How often each acceptance rule keeps a change that does nothing, at the gate's own size.
+
+    `six` maps each task to G0's 6 outcomes (seeds 0 to 5). Each replicate splits every task's 6 outcomes at random
+    into two disjoint arms of 3, scores arm b against arm a per task as the gate does, and counts a task as broken
+    when arm a solved all 3 and arm b none (gate.MAX_BROKEN).
+    """
+    null = []
+    for _ in range(reps):
+        diffs, broken = {}, 0
+        for t, vals in six.items():
+            pick = set(rng.sample(range(6), 3))
+            a = [vals[i] for i in pick]
+            b = [vals[i] for i in range(6) if i not in pick]
+            diffs[t] = sum(b) - sum(a)
+            broken += int(all(a) and not any(b))
+        w, l, d = stats.wins_losses(diffs)
+        null.append((w, l, d, broken))
+    n = len(null)
+    return {
+        "solved_more": round(sum(1 for _, _, d, _ in null if d > 0) / n, 4),
+        "solved_two_more": round(sum(1 for _, _, d, _ in null if d >= 2) / n, 4),
+        "gate": round(sum(1 for w, l, _, b in null if stats.gate_accepts(w, l, broken=b)) / n, 4),
+    }
+
+
 def paired_comparison(base: dict[tuple[str, int], dict], cand: dict[tuple[str, int], dict],
                       kinds: dict[str, str], rng: random.Random, reps: int = 10000) -> dict | None:
     shared = sorted(set(base) & set(cand))
@@ -75,6 +101,8 @@ def paired_comparison(base: dict[tuple[str, int], dict], cand: dict[tuple[str, i
 
     base_solved = sum(int(base_sub[k]["solved"]) for k in shared)
     cand_solved = sum(int(cand_sub[k]["solved"]) for k in shared)
+    unsolved_gap = len(shared) - base_solved
+    hci_pct = round(100.0 * net / unsolved_gap, 1) if unsolved_gap > 0 else 0.0
     base_toks = sum(base_sub[k]["tokens_in"] + base_sub[k]["tokens_out"] for k in shared)
     cand_toks = sum(cand_sub[k]["tokens_in"] + cand_sub[k]["tokens_out"] for k in shared)
     shallow_to_solved = sum(1 for k in shared if base_sub[k].get("overfit") and cand_sub[k]["solved"])
@@ -95,6 +123,7 @@ def paired_comparison(base: dict[tuple[str, int], dict], cand: dict[tuple[str, i
         "cand_solved": cand_solved,
         "delta_runs": net,
         "delta_pp": round(100.0 * net / len(shared), 1),
+        "hci_pct": hci_pct,
         "bootstrap_ci_pp": [ci_lo, ci_hi],
         "wins": wins,
         "losses": losses,
@@ -232,17 +261,14 @@ def build_report(out_dir: Path, tasks_dir: Path, reps: int = 10000, seed: int = 
             # Map fresh seeds (3,4,5) -> (0,1,2) for paired comparison
             fresh_paired = {(t, s - 3): r for (t, s), r in fresh_c.items()}
             comp = paired_comparison(base_c, fresh_paired, kinds, rng, reps=reps)
-            # Empirical null across all 6 seeds per task
-            cells: dict[tuple[str, int], list[int]] = {}
+            # Empirical null: G0 against itself, 3 seeds against 3 like the gate, on tasks with all 6 seeds
+            six: dict[str, list[int]] = {}
             for t in split_ids:
                 vals = [int(r["solved"]) for s in range(6)
                         if (r := (base_c.get((t, s)) or fresh_c.get((t, s)))) is not None]
-                if len(vals) >= 2:
-                    cells[(t, 0)] = vals
-            null_rates = None
-            if cells:
-                null = stats.null_comparisons(cells, random.Random(seed + 1), reps=10000)
-                null_rates = stats.rule_rates(null)
+                if len(vals) == 6:
+                    six[t] = vals
+            null_rates = split_seed_null(six, random.Random(seed + 1), reps=10000) if six else None
             control_out[split_name] = {"paired": comp, "empirical_null_rates": null_rates}
 
     return {
@@ -281,21 +307,22 @@ def render_markdown(rep: dict) -> str:
         "> Paired against G0 on the same 12 dev tasks and seeds 0,1. The search chose these designs on these tasks, "
         "so the statistics are in-sample; the untouched final split is the out-of-sample test.",
         "",
-        "| ID | Rd | Parent | Status | Meta | Solved | Shallow | Atts (1-att) | Tokens | Ratio | W/L (Brk) | p_weighted | sign_flip_p | 95% CI (pp) |",
-        "|---:|---:|---|---|---|---|---:|---:|---:|---:|---|---:|---:|---|",
+        "| ID | Rd | Parent | Status | Meta | Solved | HCI | Shallow | Atts (1-att) | Tokens | Ratio | W/L (Brk) | p_weighted | sign_flip_p | 95% CI (pp) |",
+        "|---:|---:|---|---|---|---|---:|---:|---:|---:|---:|---|---:|---:|---|",
     ]
     for row in rep["trajectory"]:
         if "solved" not in row:
             tr = row.get("triage", "-")
-            lines.append(f"| #{row['id']} | {row['round']} | {row['parent']} | {row['status']} ({tr}) | m{row['meta']} | - | - | - | - | - | - | - | - | - |")
+            lines.append(f"| #{row['id']} | {row['round']} | {row['parent']} | {row['status']} ({tr}) | m{row['meta']} | - | - | - | - | - | - | - | - | - | - |")
             continue
         vs = row.get("vs_g0")
+        hci = f"{vs['hci_pct']:+.1f}%" if vs else "-"
         wl = f"{vs['wins']}/{vs['losses']} ({len(vs['broken'])})" if vs else "-"
         stat = (f"{vs['p_weighted']:.4f} | {vs['sign_flip_p']:.4f} | "
                 f"[{vs['bootstrap_ci_pp'][0]:+.1f}, {vs['bootstrap_ci_pp'][1]:+.1f}]") if vs else "- | - | -"
         lines.append(
             f"| #{row['id']} | {row['round']} | {row['parent']} | {row['status']} | m{row['meta']} | "
-            f"{row['solved']}/{row['runs']} | {row['overfit']} | {row['attempts']} ({row['one_attempt_runs']}) | "
+            f"{row['solved']}/{row['runs']} | {hci} | {row['overfit']} | {row['attempts']} ({row['one_attempt_runs']}) | "
             f"{row['tokens']:,} | {row['token_ratio']:.3f}x | {wl} | {stat} |"
         )
     if rep["gates"]:
@@ -305,7 +332,7 @@ def render_markdown(rep: dict) -> str:
             if st:
                 lines.append(
                     f"- **#{eid}** (`promote={g['promote']}`): {st['base_solved']} -> {st['cand_solved']}/{st['runs']} "
-                    f"({st['delta_pp']:+.1f} pp, 95% CI {st['bootstrap_ci_pp']}), W/L={st['wins']}/{st['losses']}, "
+                    f"({st['delta_pp']:+.1f} pp, HCI {st['hci_pct']:+.1f}%, 95% CI {st['bootstrap_ci_pp']}), W/L={st['wins']}/{st['losses']}, "
                     f"broken={len(st['broken'])}, p_weighted={st['p_weighted']}, sign_flip_p={st['sign_flip_p']}, "
                     f"tokens={st['token_ratio']}x"
                 )
@@ -317,7 +344,7 @@ def render_markdown(rep: dict) -> str:
             "## Untouched Final Split",
             "",
             f"- **Champion #{ch['id']}** (`promoted={ch['promoted']}`): {st['base_solved']} -> {st['cand_solved']}/{st['runs']} "
-            f"({st['delta_pp']:+.1f} pp, 95% CI {st['bootstrap_ci_pp']}), W/L={st['wins']}/{st['losses']}, "
+            f"({st['delta_pp']:+.1f} pp, HCI {st['hci_pct']:+.1f}%, 95% CI {st['bootstrap_ci_pp']}), W/L={st['wins']}/{st['losses']}, "
             f"broken={len(st['broken'])}, p_weighted={st['p_weighted']}, sign_flip_p={st['sign_flip_p']}, "
             f"tokens={st['token_ratio']}x, shallow->solved={st['shallow_to_solved']}",
         ]

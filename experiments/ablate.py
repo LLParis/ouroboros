@@ -84,6 +84,9 @@ def make_knockouts(entry: dict, model: str = MODEL, banned: tuple[str, ...] = ()
     seen = set()
     for name, desc, raw, rules in raw_variants:
         norm = normalize(raw, banned)
+        added = [c for c in norm.get("changes", []) if c not in (raw.get("changes") or [])]
+        if added:  # e.g. blocks needs a memory change, so normalize adds compact_extract: two factors move, say so
+            desc = f"{desc} (+{', '.join(added)}, added by normalize)"
         spec = to_spec(norm, model, rules)
         sid = spec_id(spec)
         if name != "full" and (sid == full_id or sid in seen):
