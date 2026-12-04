@@ -58,17 +58,40 @@ def recovery_metrics(runs: dict[tuple[str, int], dict], max_attempts: int = 6) -
     tasks_all_seeds      tasks solved on every seed run (pass^k: reliability, not just the ceiling)
     tasks_any_seed       tasks solved on at least one seed (pass@k)
     repeated_failures    attempts whose failure signature already appeared earlier in the same run, out of all
-                         attempts (stuck persistence: retrying into the same failure)
+                         attempts (stuck persistence: retrying into the same failure). Signatures are normalized by
+                         judge._normalize (digits replaced), so a shifted line number does not make a failure new.
+    verify_rejections    attempts that passed the visible tests but were sent back for another try (an empty
+                         signature before the run's last one); rejected_runs and how those runs ended
+    outcomes             every run in one of four groups: true pass (hidden tests pass), shallow pass (visible
+                         pass, hidden fail), exhausted diverse (unsolved, never repeated a failure), exhausted
+                         looping (unsolved, repeated a failure at least once)
     """
     if not runs:
         return None
     by_task: dict[str, list[bool]] = defaultdict(list)
-    repeated = attempts = 0
+    repeated = attempts = rejections = 0
+    rejected = {"runs": 0, "solved": 0, "shallow": 0, "other": 0}
+    outcomes = {"true_pass": 0, "shallow_pass": 0, "exhausted_diverse": 0, "exhausted_looping": 0}
     for (task, _), r in runs.items():
         by_task[task].append(bool(r["solved"]))
-        sigs = [s for s in (r.get("signatures") or []) if s]
-        repeated += sum(1 for i in range(1, len(sigs)) if sigs[i] in sigs[:i])
+        raw = list(r.get("signatures") or [])
+        sigs = [s for s in raw if s]
+        repeats = sum(1 for i in range(1, len(sigs)) if sigs[i] in sigs[:i])
+        repeated += repeats
         attempts += r["attempts"]
+        before_last = raw[:-1] if raw and raw[-1] == "" else raw
+        sent_back = sum(1 for s in before_last if s == "")
+        rejections += sent_back
+        ending = "solved" if r["solved"] else ("shallow" if r.get("overfit") else "other")
+        if sent_back:
+            rejected["runs"] += 1
+            rejected[ending] += 1
+        if r["solved"]:
+            outcomes["true_pass"] += 1
+        elif r.get("overfit"):
+            outcomes["shallow_pass"] += 1
+        else:
+            outcomes["exhausted_looping" if repeats else "exhausted_diverse"] += 1
     return {
         "runs": len(runs),
         "attempt_curve": [sum(1 for r in runs.values() if r["solved"] and r["attempts"] <= k)
@@ -78,6 +101,9 @@ def recovery_metrics(runs: dict[tuple[str, int], dict], max_attempts: int = 6) -
         "tasks_any_seed": sum(any(v) for v in by_task.values()),
         "repeated_failures": repeated,
         "attempts": attempts,
+        "verify_rejections": rejections,
+        "rejected_runs": rejected,
+        "outcomes": outcomes,
     }
 
 
@@ -360,10 +386,14 @@ def render_markdown(rep: dict) -> str:
         )
     def recovery_line(label: str, m: dict | None) -> str:
         if not m:
-            return f"| {label} | - | - | - |"
+            return f"| {label} | - | - | - | - | - |"
         curve = ", ".join(str(n) for n in m["attempt_curve"])
+        rj, oc = m["rejected_runs"], m["outcomes"]
         return (f"| {label} | {curve} (of {m['runs']}) | {m['tasks_all_seeds']}/{m['tasks']} all seeds, "
-                f"{m['tasks_any_seed']}/{m['tasks']} any | {m['repeated_failures']}/{m['attempts']} |")
+                f"{m['tasks_any_seed']}/{m['tasks']} any | {m['repeated_failures']}/{m['attempts']} | "
+                f"{m['verify_rejections']} in {rj['runs']} runs: {rj['solved']} solved, {rj['shallow']} shallow, "
+                f"{rj['other']} other | {oc['true_pass']} / {oc['shallow_pass']} / {oc['exhausted_diverse']} / "
+                f"{oc['exhausted_looping']} |")
 
     lines += [
         "",
@@ -371,10 +401,14 @@ def render_markdown(rep: dict) -> str:
         "",
         "> From the saved runs, no new runs. The curve counts runs solved within 1, 2, ... 6 attempts. 'All seeds' is "
         "pass^k (solved on every seed), 'any' is pass@k. Repeated failures are attempts whose failure signature "
-        "already appeared earlier in the same run.",
+        "already appeared earlier in the same run (signatures normalized, digits replaced). Verify rejections are "
+        "visible passes sent back for another try, with how those runs ended. Outcomes: true pass / shallow pass / "
+        "exhausted without repeating a failure / exhausted after repeating one. Secondary diagnostics; the gate's "
+        "pre-registered rule is unchanged.",
         "",
-        "| Design (split) | Solved within 1..6 attempts | Tasks solved | Repeated failures / attempts |",
-        "|---|---|---|---|",
+        "| Design (split) | Solved within 1..6 attempts | Tasks solved | Repeated failures / attempts | "
+        "Verify rejections | Outcomes |",
+        "|---|---|---|---|---|---|",
     ]
     for row in rep["trajectory"]:
         if row.get("recovery"):
