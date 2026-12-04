@@ -51,6 +51,36 @@ def load_runs_for_spec(runs_root: Path, spec: str, task_ids: set[str] | None = N
     return out
 
 
+def recovery_metrics(runs: dict[tuple[str, int], dict], max_attempts: int = 6) -> dict | None:
+    """How a design recovers from its own failures, from runs already saved (no new runs).
+
+    attempt_curve[k-1]   runs solved within k attempts, k = 1..max_attempts (the self-correction curve)
+    tasks_all_seeds      tasks solved on every seed run (pass^k: reliability, not just the ceiling)
+    tasks_any_seed       tasks solved on at least one seed (pass@k)
+    repeated_failures    attempts whose failure signature already appeared earlier in the same run, out of all
+                         attempts (stuck persistence: retrying into the same failure)
+    """
+    if not runs:
+        return None
+    by_task: dict[str, list[bool]] = defaultdict(list)
+    repeated = attempts = 0
+    for (task, _), r in runs.items():
+        by_task[task].append(bool(r["solved"]))
+        sigs = [s for s in (r.get("signatures") or []) if s]
+        repeated += sum(1 for i in range(1, len(sigs)) if sigs[i] in sigs[:i])
+        attempts += r["attempts"]
+    return {
+        "runs": len(runs),
+        "attempt_curve": [sum(1 for r in runs.values() if r["solved"] and r["attempts"] <= k)
+                          for k in range(1, max_attempts + 1)],
+        "tasks": len(by_task),
+        "tasks_all_seeds": sum(all(v) for v in by_task.values()),
+        "tasks_any_seed": sum(any(v) for v in by_task.values()),
+        "repeated_failures": repeated,
+        "attempts": attempts,
+    }
+
+
 def split_seed_null(six: dict[str, list[int]], rng: random.Random, reps: int = 10000) -> dict[str, float]:
     """How often each acceptance rule keeps a change that does nothing, at the gate's own size.
 
@@ -213,6 +243,7 @@ def build_report(out_dir: Path, tasks_dir: Path, reps: int = 10000, seed: int = 
                 "one_attempt_runs": one_att,
                 "tokens": dev["tokens"],
                 "token_ratio": round(dev["tokens"] / g0_tokens, 3),
+                "recovery": recovery_metrics(runs),
             })
             if entry["id"] != 0:
                 comp = paired_comparison(g0_dev_runs, runs, kinds, rng, reps=reps)
@@ -235,7 +266,8 @@ def build_report(out_dir: Path, tasks_dir: Path, reps: int = 10000, seed: int = 
             entry = next(e for e in entries if e["id"] == int(eid_str))
             cand_sel = load_runs_for_spec(runs_root, entry["spec"], sel_ids, gate_seeds)
             comp = paired_comparison(g0_sel, cand_sel, kinds, rng, reps=reps)
-            gates_out[eid_str] = {"promote": verdict.get("promote"), "reason": verdict.get("reason"), "stats": comp}
+            gates_out[eid_str] = {"promote": verdict.get("promote"), "reason": verdict.get("reason"), "stats": comp,
+                                  "recovery": {"g0": recovery_metrics(g0_sel), "cand": recovery_metrics(cand_sel)}}
 
     # Untouched / final comparison
     final_out = None
@@ -246,6 +278,7 @@ def build_report(out_dir: Path, tasks_dir: Path, reps: int = 10000, seed: int = 
         final_out = {
             "champion": state["champion"],
             "stats": paired_comparison(g0_fin, cand_fin, kinds, rng, reps=reps),
+            "recovery": {"g0": recovery_metrics(g0_fin), "cand": recovery_metrics(cand_fin)},
         }
 
     # Do-nothing control & empirical null check
@@ -325,6 +358,34 @@ def render_markdown(rep: dict) -> str:
             f"{row['solved']}/{row['runs']} | {hci} | {row['overfit']} | {row['attempts']} ({row['one_attempt_runs']}) | "
             f"{row['tokens']:,} | {row['token_ratio']:.3f}x | {wl} | {stat} |"
         )
+    def recovery_line(label: str, m: dict | None) -> str:
+        if not m:
+            return f"| {label} | - | - | - |"
+        curve = ", ".join(str(n) for n in m["attempt_curve"])
+        return (f"| {label} | {curve} (of {m['runs']}) | {m['tasks_all_seeds']}/{m['tasks']} all seeds, "
+                f"{m['tasks_any_seed']}/{m['tasks']} any | {m['repeated_failures']}/{m['attempts']} |")
+
+    lines += [
+        "",
+        "## Self-Correction & Reliability",
+        "",
+        "> From the saved runs, no new runs. The curve counts runs solved within 1, 2, ... 6 attempts. 'All seeds' is "
+        "pass^k (solved on every seed), 'any' is pass@k. Repeated failures are attempts whose failure signature "
+        "already appeared earlier in the same run.",
+        "",
+        "| Design (split) | Solved within 1..6 attempts | Tasks solved | Repeated failures / attempts |",
+        "|---|---|---|---|",
+    ]
+    for row in rep["trajectory"]:
+        if row.get("recovery"):
+            lines.append(recovery_line(f"#{row['id']} (dev)", row["recovery"]))
+    for eid, g in rep["gates"].items():
+        if g.get("recovery"):
+            lines.append(recovery_line("G0 (selection)", g["recovery"]["g0"]))
+            lines.append(recovery_line(f"#{eid} (selection)", g["recovery"]["cand"]))
+    if rep["final"] and rep["final"].get("recovery"):
+        lines.append(recovery_line("G0 (final)", rep["final"]["recovery"]["g0"]))
+        lines.append(recovery_line(f"#{rep['final']['champion']['id']} (final)", rep["final"]["recovery"]["cand"]))
     if rep["gates"]:
         lines += ["", "## Selection Gate", ""]
         for eid, g in rep["gates"].items():
