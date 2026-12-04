@@ -40,7 +40,9 @@ start_server() {  # $1 parallel slots, $2 context tokens, $3 label
   say "started server $server_pid: --parallel $1 --ctx-size $2"
   for _ in $(seq 1 120); do
     if /mnt/c/Windows/System32/curl.exe -s --max-time 3 http://127.0.0.1:8818/health 2>/dev/null | grep -q '"ok"'; then
-      say "server healthy, GPU memory $(/usr/lib/wsl/lib/nvidia-smi --query-gpu=memory.used --format=csv,noheader)"; return 0
+      say "server healthy, GPU memory used/total $(/usr/lib/wsl/lib/nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader)"
+      say "layers: $(grep -h -i 'offloaded' "$LOGDIR/$3.server.err" "$LOGDIR/$3.server.out" 2>/dev/null | tail -n 2 | tr '\n' ' ')"
+      return 0
     fi
     if ! "$POWERSHELL" -NoProfile -Command "Get-Process -Id $server_pid -ErrorAction SilentlyContinue" | grep -q llama; then
       say "server exited before it was healthy: $(tail -n 3 "$LOGDIR/$3.server.err" | tr '\n' ' ')"; server_pid=""; return 1

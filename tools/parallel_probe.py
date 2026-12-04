@@ -43,6 +43,17 @@ def gpu_memory_mib() -> int:
     return -1
 
 
+def gpu_total_mib() -> int:
+    for exe in ("nvidia-smi", "/usr/lib/wsl/lib/nvidia-smi", "nvidia-smi.exe"):
+        try:
+            out = subprocess.run([exe, "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
+                                 capture_output=True, text=True, timeout=20).stdout
+            return int(out.strip().splitlines()[0])
+        except Exception:
+            continue
+    return -1
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--concurrency", type=int, default=1)
@@ -77,7 +88,8 @@ def main() -> int:
     out_tokens = sum(r["tokens_out"] or 0 for r in results)
     summary = {"label": args.label, "concurrency": args.concurrency, "requests": len(results), "wall_seconds": round(wall, 1),
                "tokens_out": out_tokens, "tokens_out_per_second": round(out_tokens / wall, 2),
-               "peak_gpu_mib": peak[0], "any_cached": any(r["cached"] for r in results), "results": results}
+               "peak_gpu_mib": peak[0], "gpu_total_mib": gpu_total_mib(),
+               "any_cached": any(r["cached"] for r in results), "results": results}
     out = ROOT / args.out
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{args.label}.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
