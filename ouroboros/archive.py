@@ -130,6 +130,10 @@ def merge_pair(entries: list[dict], merged: list[list[int]]) -> tuple[dict, dict
             if (tuple(sorted((one["id"], two["id"]))) in done or one.get("genome") is None
                     or two.get("genome") is None):
                 continue
+            # When one design descends from the other, their common ancestor is the older one itself, so a field
+            # by field merge just gives back the younger design, which the search then refuses as already tried.
+            if one["id"] in lineage(two, entries) or two["id"] in lineage(one, entries):
+                continue
             a, b = vector(one), vector(two)
             tasks = set(a) | set(b)
             if not (any(a.get(t, 0) > b.get(t, 0) for t in tasks) and any(b.get(t, 0) > a.get(t, 0) for t in tasks)):

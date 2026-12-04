@@ -1,0 +1,120 @@
+{
+ "dev": [
+  "b_concept_gate",
+  "b_enum_exhaust",
+  "b_werror_honest",
+  "link_chain",
+  "lru_cache",
+  "m_glob_match",
+  "m_string_intern",
+  "m_varint_stream",
+  "n_adam_step",
+  "n_heat_stencil",
+  "n_thread_pool",
+  "tensor_permute"
+ ],
+ "selection": [
+  "b_adl_stream",
+  "b_cabi_bridge",
+  "b_cmake_usage",
+  "b_constexpr_eval",
+  "b_dependent_lookup",
+  "b_include_knot",
+  "b_macro_guard",
+  "m_base64_codec",
+  "m_indexed_heap",
+  "m_path_normal",
+  "m_small_vector",
+  "m_tombstone_map",
+  "m_utf8_decode",
+  "m_weighted_dsu",
+  "n_attention_heads",
+  "n_cg_precond",
+  "n_layer_norm",
+  "n_lu_pivot",
+  "n_par_histogram",
+  "n_prefix_scan",
+  "n_rwlock_table"
+ ],
+ "final": [
+  "b_archive_chain",
+  "b_fixed_ambiguity",
+  "b_grid_split",
+  "b_init_order",
+  "b_layout_macro",
+  "b_odr_inline",
+  "b_overload_ambig",
+  "b_pimpl_dtor",
+  "b_static_member",
+  "b_template_split",
+  "b_vtable_key",
+  "m_arena_alloc",
+  "m_bit_rank",
+  "m_csv_fields",
+  "m_date_math",
+  "m_expr_eval",
+  "m_fenwick_range",
+  "m_gap_buffer",
+  "m_interval_set",
+  "m_ring_buffer",
+  "m_slot_map",
+  "m_trie_prefix",
+  "n_autodiff_tape",
+  "n_bounded_queue",
+  "n_conv2d_pad",
+  "n_csr_spmv",
+  "n_einsum_pair",
+  "n_fft_real",
+  "n_kahan_dot",
+  "n_qr_house",
+  "n_quant_int8",
+  "n_softmax_stable",
+  "n_topk_sample"
+ ],
+ "seed": 20261107,
+ "extensions": [
+  {
+   "seed": 20261203,
+   "per_family": {
+    "dev": 1,
+    "selection": 2,
+    "final": "the rest"
+   },
+   "added": {
+    "dev": [
+     "b_enum_exhaust",
+     "m_varint_stream",
+     "n_adam_step"
+    ],
+    "selection": [
+     "b_adl_stream",
+     "b_macro_guard",
+     "m_base64_codec",
+     "m_path_normal",
+     "n_layer_norm",
+     "n_par_histogram"
+    ],
+    "final": [
+     "b_odr_inline",
+     "b_overload_ambig",
+     "b_pimpl_dtor",
+     "b_static_member",
+     "b_template_split",
+     "b_vtable_key",
+     "m_bit_rank",
+     "m_csv_fields",
+     "m_fenwick_range",
+     "m_gap_buffer",
+     "m_slot_map",
+     "m_trie_prefix",
+     "n_conv2d_pad",
+     "n_kahan_dot",
+     "n_qr_house",
+     "n_quant_int8",
+     "n_softmax_stable",
+     "n_topk_sample"
+    ]
+   }
+  }
+ ]
+}

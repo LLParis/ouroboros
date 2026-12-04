@@ -21,6 +21,8 @@ trap restore EXIT
 # --native as the first argument uses the full 262K window and the 16K thinking budget for this turn.
 backend=Qwen38
 if [ "$1" = "--native" ]; then shift; backend=Qwen38Native; export OUROBOROS_PROFILE=native; fi
+# --deep keeps the bounded server and asks for an 8,192-token thinking budget on every request.
+if [ "$1" = "--deep" ]; then shift; export OUROBOROS_PROFILE=deep; fi
 started=$(date +%s)
 if ! out=$(switch_to "$backend"); then
   # Known fault of the PC's Ollama wrapper: its server can outlive the stopped task, and the switch then refuses.

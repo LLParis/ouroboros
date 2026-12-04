@@ -1,2 +1,0 @@
-{"family": "small_vector", "kind": "memory", "issue": "Code that keeps SmallVec values around and moves them between owners gets AddressSanitizer reports and sometimes reads the wrong strings. The comments in include/small_vec.hpp state the contract for the whole class. Make the project match it.", "editable": ["include/small_vec.hpp", "include/words.hpp", "src/words.cpp"], "visible_tests": 6, "hidden_tests": 8, "sanitized": true}
-

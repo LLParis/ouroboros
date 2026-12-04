@@ -79,8 +79,10 @@ FIXED_METHOD = """Your own method. In this run the Method section and the analyz
 ignored."""
 
 WORKSPACE_TOOLS = """Your working folder holds the full record of every design tried so far. Use your file tools on it, read only:
-start with README.md, scores.md and pairs.md, then read whole runs. Stay inside this folder. A reply that follows a
-read outside it is thrown away."""
+start with README.md, scores.md, frontier.md, analysis.md and the failure_packets/ page of each task you want to
+win, then open only the run folders whose detail decides the next design. Spend your file reads on the evidence that
+decides the next design, not on reading everything: the session ends after about 15 tool calls. Stay inside this
+folder. A reply that follows a read outside it is thrown away."""
 
 WORKSPACE_NONE = """You are shown the best design so far, its results on a set of development tasks, excerpts from its failed runs,
 the results and failed runs of the most recent designs tried, and every design tried so far with its score."""

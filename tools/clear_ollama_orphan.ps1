@@ -18,10 +18,20 @@ if ($null -eq $process) { Write-Output "nothing to clear: server process $server
 if ($process.Name -ne "ollama.exe" -or $process.CommandLine -notmatch "serve") {
     Write-Output "left alone: process $serverPid is not the Ollama server"; exit 1
 }
-try {
-    $loaded = (Invoke-RestMethod -Uri "http://127.0.0.1:11434/api/ps" -TimeoutSec 5).models
-    if (@($loaded).Count -gt 0) { Write-Output "left alone: Ollama has a model loaded, something is using it"; exit 1 }
-} catch { }  # not answering: nothing can be using it
+$createdAt = $process.CreationDate
+$listening = Get-NetTCPConnection -OwningProcess $serverPid -State Listen -ErrorAction SilentlyContinue
+if ($listening) {
+    try {
+        $loaded = (Invoke-RestMethod -Uri "http://127.0.0.1:11434/api/ps" -TimeoutSec 5).models
+        if (@($loaded).Count -gt 0) { Write-Output "left alone: Ollama has a model loaded, something is using it"; exit 1 }
+    } catch {
+        Write-Output "left alone: Ollama is listening on PID $serverPid but /api/ps did not answer cleanly"; exit 1
+    }
+}
+$current = Get-CimInstance Win32_Process -Filter "ProcessId = $serverPid"
+if ($null -eq $current -or $current.Name -ne "ollama.exe" -or $current.CreationDate -ne $createdAt) {
+    Write-Output "nothing to clear: server process $serverPid changed or exited"; exit 0
+}
 Stop-Process -Id $serverPid -Force
 Start-Sleep -Seconds 3
 if (Get-Process -Id $serverPid -ErrorAction SilentlyContinue) { Write-Output "left alone: process $serverPid did not stop"; exit 1 }

@@ -1,2 +1,0 @@
-{"family": "interval_set", "kind": "memory", "issue": "IntervalSet works in small cases, but larger workloads get AddressSanitizer or UndefinedBehaviorSanitizer reports and sometimes wrong ranges. include/interval_set.hpp states the invariants and what each operation does for any input. Make the implementation keep them.", "editable": ["src/interval_set.cpp", "include/interval_set.hpp"], "visible_tests": 5, "hidden_tests": 6, "sanitized": true}
-

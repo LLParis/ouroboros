@@ -30,9 +30,13 @@ def sign_test_upper(wins: int, losses: int) -> float:
     return 1.0 if n == 0 else sum(comb(n, k) for k in range(wins, n + 1)) / 2 ** n
 
 
-def gate_accepts(wins: int, losses: int, token_ratio: float = 1.0) -> bool:
-    """The preregistered rule's first branch: more task wins than losses, p <= 0.10, at most twice the tokens."""
-    return wins > losses and sign_test_upper(wins, losses) <= 0.10 and token_ratio <= 2.0
+def gate_accepts(wins: int, losses: int, token_ratio: float = 1.0, broken: int = 0, loss_weight: int = 2,
+                 p_max: float = 0.10) -> bool:
+    """The gate's promote rule, as in ouroboros/gate.py (LOSS_WEIGHT 2, MAX_BROKEN 0, P_MAX 0.10 divided among
+    the finalists, MAX_TOKEN_RATIO 2.0): no broken task, more task wins than losses, the sign test with each loss
+    counted loss_weight times at or below p_max, at most twice the tokens."""
+    return (broken == 0 and wins > losses and sign_test_upper(wins, loss_weight * losses) <= p_max
+            and token_ratio <= 2.0)
 
 
 def sign_flip_p(diffs: list[int]) -> float:
@@ -147,13 +151,16 @@ def tail_at_most(null: list[tuple[int, int, int]], delta: int) -> float:
 
 
 def power_table(first_try: dict[str, float], retry: dict[str, float], rng: random.Random,
-                lifts=(0.0, 0.1, 0.2, 0.3, 0.5), sizes=(15, 30, 60, 120), seeds: int = 3, reps: int = 4000) -> dict:
+                lifts=(0.0, 0.1, 0.2, 0.3, 0.5), sizes=(15, 30, 60, 120), seeds: int = 3, reps: int = 4000,
+                p_max: float = 0.10, share_first_try: bool = True) -> dict:
     """Chance that each rule keeps a change, by true effect and number of tasks.
 
-    Model, fitted from the measured runs: on task t a run is solved on the first attempt with probability
-    first_try[t], which both arms share through the reply cache. Otherwise the base arm solves it later with
-    probability retry[t], and the candidate with retry[t] + lift * (1 - retry[t]), drawn independently because a
-    real change resamples the retries. A lift of 0 is a change that does nothing.
+    When `share_first_try` is True (legacy retry-only changes), both arms share attempt 1 through the reply cache:
+    on task t a run is solved on attempt 1 with probability first_try[t] (tie), otherwise base solves later with
+    probability retry[t] and candidate with retry[t] + lift * (1 - retry[t]). When `share_first_try` is False
+    (full-genome Stage 1 designs that modify strategy, first, skills, and hook before attempt 1), base solves with
+    p_base = first_try[t] + (1 - first_try[t]) * retry[t] and candidate with p_base + lift * (1 - p_base), drawn
+    independently. A lift of 0 is a change that does nothing.
     """
     tasks = list(first_try)
     table = {}
@@ -165,17 +172,23 @@ def power_table(first_try: dict[str, float], retry: dict[str, float], rng: rando
                 for _ in range(size):
                     t = rng.choice(tasks)
                     q = retry[t]
-                    q2 = q + lift * (1 - q)
                     d = 0
-                    for _ in range(seeds):
-                        if rng.random() < first_try[t]:
-                            continue
-                        d += (rng.random() < q2) - (rng.random() < q)
+                    if share_first_try:
+                        q2 = q + lift * (1 - q)
+                        for _ in range(seeds):
+                            if rng.random() < first_try[t]:
+                                continue
+                            d += (rng.random() < q2) - (rng.random() < q)
+                    else:
+                        p_base = first_try[t] + (1.0 - first_try[t]) * q
+                        p_cand = min(1.0, p_base + lift * (1.0 - p_base))
+                        for _ in range(seeds):
+                            d += (rng.random() < p_cand) - (rng.random() < p_base)
                     wins += d > 0
                     losses += d < 0
                     delta += d
                 kept["solved_more"] += delta > 0
                 kept["solved_two_more"] += delta >= 2
-                kept["gate"] += gate_accepts(wins, losses)
+                kept["gate"] += gate_accepts(wins, losses, p_max=p_max)
             table[f"{size}|{lift}"] = {rule: round(count / reps, 3) for rule, count in kept.items()}
     return table

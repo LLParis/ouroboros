@@ -62,8 +62,9 @@ def tokens_of(result: dict) -> int:
     return result["tokens_in"] + result["tokens_out"]
 
 
-def compare(base: list[dict], candidate: list[dict]) -> Verdict:
-    """Paired comparison on the same tasks and seeds, then the decision rule."""
+def compare(base: list[dict], candidate: list[dict], p_max: float = P_MAX) -> Verdict:
+    """Paired comparison on the same tasks and seeds, then the decision rule. `p_max` is the evidence a promotion
+    needs; when several finalists face the gate, the caller divides P_MAX among them (Bonferroni)."""
     key = lambda r: (r["task"], r["seed"])
     base_map = {key(r): r for r in base}
     cand_map = {key(r): r for r in candidate}
@@ -98,10 +99,10 @@ def compare(base: list[dict], candidate: list[dict]) -> Verdict:
     if len(broken) > MAX_BROKEN:
         promote, reason = False, (f"blocked: it breaks tasks the base solved in every run ({', '.join(broken)}), "
                                   f"whatever it wins elsewhere ({len(wins)} wins, {len(losses)} losses)")
-    elif len(wins) > len(losses) and p_weighted <= P_MAX and ratio <= MAX_TOKEN_RATIO:
+    elif len(wins) > len(losses) and p_weighted <= p_max and ratio <= MAX_TOKEN_RATIO:
         promote, reason = True, (f"more tasks solved: {len(wins)} wins, {len(losses)} losses, "
                                  f"p={p_weighted:.3f} with each loss counted {LOSS_WEIGHT} times")
-    elif len(wins) > len(losses) and p_weighted <= P_MAX:
+    elif len(wins) > len(losses) and p_weighted <= p_max:
         promote, reason = False, f"solved more but used {ratio:.2f} times the tokens, over the {MAX_TOKEN_RATIO:.1f} limit"
     elif not losses and not wins and changes and median_change <= -CHEAPER_BY:
         promote, reason = True, f"same tasks solved at {-median_change:.0%} fewer tokens"

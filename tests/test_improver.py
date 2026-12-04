@@ -307,7 +307,7 @@ def test_the_improver_rewrites_its_own_method_and_the_archive_keeps_every_versio
     assert seen[0]["analysis.md"].startswith("t1_runtime: 0 of 2 solved") and seen[0]["meta/active.txt"] == "m0\n"
     # Round 2 runs on the version the improver wrote in round 1: its playbook is the Method, its analyzer has run.
     assert "PLAYBOOK-TWO" in calls[1]["system"] and "Find where the agent loses" not in calls[1]["system"]
-    assert "ANALYZER-TWO sees README.md, agent_source, candidates, frontier.md, meta, notes.md, pairs.md, scores.md, skillbank.md" in calls[1]["user"]
+    assert "ANALYZER-TWO sees README.md, agent_source, candidates, failure_packets, frontier.md, meta, notes.md, pairs.md, scores.md, skillbank.md" in calls[1]["user"]
     assert seen[1]["analysis.md"].startswith("ANALYZER-TWO sees") and seen[1]["meta/active.txt"] == "m1\n"
     assert "meta/m1/analyzer.py" in seen[1]["files"] and "Version m1 is in use." in calls[1]["user"]
     # Round 2, first try, sent an analyzer that does not parse: the whole reply went back with the reason, and

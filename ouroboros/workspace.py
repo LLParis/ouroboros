@@ -22,6 +22,9 @@ README = """# Improver workspace
 - `scores.md`: one row per design, one column per development task, solved runs out of runs made.
 - `frontier.md`: the designs no other design matches or beats on every task, the tasks each one leads, the
   design suggested as this round's starting point, and any two worth merging.
+- `failure_packets/<task>.md`: one page per development task, built from the runs below: each design's outcome on
+  it, and for the latest failed runs the attempt-by-attempt results, the failing test lines and the start of the
+  final diff. Read these first; open a run folder only for the detail a packet does not show.
 - `pairs.md`: for every task that has both a solved run and a failed run, the two folders to read side by side.
 - `analysis.md`: what your own analyzer returned this round (see `meta/`).
 - `notes.md`: your own notes from earlier rounds.
@@ -83,6 +86,51 @@ def copy_run(run_dir: Path, dest: Path, alias: str, task_dir: Path | None = None
             for folder in filter(None, (run_dir, task_dir)):
                 text = text.replace(json.dumps(str(folder))[1:-1], ".").replace(str(folder), ".")
             (dest / path.name).write_text(text.replace(real, alias), encoding="utf-8")
+
+
+PACKET_DESIGNS = 4      # the plain agent and the latest few designs get a section in each packet
+PACKET_DIFF_LINES = 40
+
+
+def _failing_lines(run: Path) -> list[str]:
+    logs = sorted(run.glob("a*.test.log"), key=lambda p: int(p.name[1:].split(".")[0]))
+    builds = sorted(run.glob("a*.build.log"), key=lambda p: int(p.name[1:].split(".")[0]))
+    last = logs[-1] if logs else (builds[-1] if builds else None)
+    if last is None:
+        return []
+    text = last.read_text(encoding="utf-8", errors="replace").splitlines()
+    picked = [line for line in text if line.startswith("FAIL") or "error:" in line or "ERROR" in line]
+    return [f"({last.name}) " + line[:200] for line in picked[:8]]
+
+
+def failure_packet(dest: Path, alias: str) -> str:
+    """One task, every design that ran it: a short page that carries most of what the run folders show."""
+    designs = sorted((p for p in (dest / "candidates").glob("c*") if (p / "runs" / alias).is_dir()),
+                     key=lambda p: int(p.name[1:]))
+    chosen = designs[:1] + designs[1:][-(PACKET_DESIGNS - 1):]
+    lines = [f"# {alias}", "", f"{len(designs)} designs ran this task; the plain agent and the latest "
+             f"{len(chosen) - 1} are below. Full runs: candidates/c<ID>/runs/{alias}/s<seed>/.", ""]
+    for folder in chosen:
+        runs = sorted((folder / "runs" / alias).glob("s*"))
+        results = [(run, json.loads((run / "result.json").read_text(encoding="utf-8"))) for run in runs
+                   if (run / "result.json").exists()]
+        tags = ", ".join(f"{run.name} {digest.run_tag(result)}" for run, result in results)
+        lines.append(f"## {folder.name}: {tags}")
+        for run, result in results:
+            if result.get("solved"):
+                continue
+            lines.append(f"### {folder.name} {run.name}: {result.get('attempts')} attempts, hidden "
+                         f"{result.get('hidden_passed')}/{result.get('hidden_total')}")
+            for number, signature in enumerate(result.get("signatures") or []):
+                lines.append(f"- attempt {number}: {signature or 'visible tests pass'}")
+            lines += _failing_lines(run)
+            diff = run / "final.diff"
+            if diff.exists():
+                text = diff.read_text(encoding="utf-8", errors="replace").splitlines()
+                lines += ["```diff", *text[:PACKET_DIFF_LINES], "```" + (" (diff continues)" if len(text) >
+                                                                          PACKET_DIFF_LINES else "")]
+        lines.append("")
+    return "\n".join(lines)
 
 
 def _run_line(folder: str, result: dict) -> str:
@@ -213,6 +261,10 @@ def build(dest: Path, runs_root: Path, entries: list[dict], tasks, notes: str, s
                 if (run_dir / "result.json").exists() and not (target / "result.json").exists():
                     copy_run(run_dir, target, alias, folders.get(task_id))
     (dest / "pairs.md").write_text(pairs(dest, entries, aliases), encoding="utf-8")
+    packets = dest / "failure_packets"
+    packets.mkdir(exist_ok=True)
+    for alias in aliases.values():
+        (packets / f"{alias}.md").write_text(failure_packet(dest, alias) + "\n", encoding="utf-8")
     (dest / "frontier.md").write_text(frontier_table(entries, aliases, suggested, pair) + "\n", encoding="utf-8")
     (dest / "skillbank.md").write_text((bank.table() if bank else "(no skill bank in this run)") + "\n",
                                        encoding="utf-8")

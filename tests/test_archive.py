@@ -59,6 +59,19 @@ def test_two_designs_that_lead_on_different_tasks_are_paired_once():
     assert archive.merge_pair([SEED, HIGH, DOMINATED], []) is None  # nothing complementary
 
 
+def test_a_design_is_never_merged_with_its_own_ancestor():
+    # As in stage 1: #4 was built on #2 and each leads on tasks the other loses, but merging them field by field
+    # would only give back #4.
+    child = design(6, {"a": [0, 0], "b": [1, 0], "c": [1, 1]}, parent=2, retry="Name the cause twice.")
+    assert [e["id"] for e in archive.frontier([SEED, HIGH, child])] == [2, 6]
+    assert archive.merge_pair([SEED, HIGH, child], []) is None
+    grandchild = design(7, {"a": [0, 0], "b": [1, 1], "c": [1, 1]}, parent=6, strategy="- Read every header.")
+    assert archive.merge_pair([SEED, HIGH, child, grandchild], []) is None
+    # A design from another branch is still paired with either.
+    other = design(8, {"a": [1, 1], "b": [1, 1], "c": [0, 0]}, parent=0, strategy="- Start at the linker.")
+    assert archive.merge_pair([SEED, HIGH, child, other], []) is not None
+
+
 def test_a_merge_takes_each_field_from_the_design_that_changed_it():
     ancestor = archive.common_ancestor(LOW_SPECIALIST, HIGH, ENTRIES)
     assert ancestor["id"] == 0

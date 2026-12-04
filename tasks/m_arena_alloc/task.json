@@ -1,2 +1,0 @@
-{"family": "arena", "kind": "memory", "issue": "Programs using Arena sometimes get misaligned storage, and AddressSanitizer reports memory errors for some request sequences. The comments in include/arena.hpp state the intended behavior of the whole interface, including its errors and what happens to chunks. Make the implementation match them.", "editable": ["include/arena.hpp", "src/arena.cpp"], "visible_tests": 5, "hidden_tests": 6, "sanitized": true}
-

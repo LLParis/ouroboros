@@ -99,9 +99,19 @@ def test_new_tests_that_pass_change_nothing(tmp_path):
 
 def test_a_wrong_test_cannot_break_a_correct_solution(tmp_path):
     """The model keeps the correct code, the wrong test never passes, and the correct version ships."""
-    llm = scripted([GOOD, GOOD, GOOD], [WRONG])
-    result = run_one(spec(max_attempts=3), TASK, 0, llm, tmp_path)
+    llm = scripted([GOOD, GOOD, GOOD], [WRONG, HOLDS])
+    result = run_one(spec(max_attempts=6), TASK, 0, llm, tmp_path)
     assert result["solved"]
+    # The model left the code unchanged, so the test is dropped at once: one extra attempt, not the whole budget.
+    assert events(result)[:2] == ["round", "probes_disputed"] and result["attempts"] == 2
+
+
+def test_a_wrong_test_gets_two_repair_tries_and_then_the_passing_version_ships(tmp_path):
+    """The model keeps changing the code for a test no correct code can pass. That stops after two tries."""
+    second, third = (GOOD.replace("return a + b;", f"return a + b; /* try {n} */") for n in (2, 3))
+    llm = scripted([GOOD, second, third, GOOD, GOOD], [WRONG])
+    result = run_one(spec(max_attempts=6, verify_rounds=1), TASK, 0, llm, tmp_path)
+    assert result["solved"] and result["attempts"] == 3  # half the budget of six is left unspent
     assert events(result) == ["round", "repair_dropped"]
 
 
@@ -187,3 +197,20 @@ def test_new_tests_go_before_test_main(tmp_path):
     bare = tmp_path / "no_main.cpp"
     bare.write_text("int x;\n")
     assert not insert_probes(bare, [], [])
+
+
+def test_a_reply_that_changed_nothing_by_accident_is_not_a_dispute(tmp_path):
+    """A reply with no readable file block leaves the code as it was. That is a failed try, and the repair goes on."""
+    llm = scripted([SHALLOW, "I think the test is fine but here is no file block.", GOOD], [REAL, HOLDS])
+    result = run_one(spec(max_attempts=6), TASK, 0, llm, tmp_path)
+    assert "probes_disputed" not in events(result)
+    assert result["solved"] and events(result)[:2] == ["round", "repair_kept"]
+
+
+def test_a_reply_touching_only_read_only_files_is_not_a_dispute(tmp_path):
+    """A reply that only names a read-only file leaves editable files untouched; treat as a failed repair, not dispute."""
+    wrong_path = "FILE: include/add.hpp\n```cpp\nint add(int a, int b);\n```\n"
+    llm = scripted([SHALLOW, wrong_path, GOOD], [REAL, HOLDS])
+    result = run_one(spec(max_attempts=6), TASK, 0, llm, tmp_path)
+    assert "probes_disputed" not in events(result)
+    assert result["solved"] and events(result)[:2] == ["round", "repair_kept"]

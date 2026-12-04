@@ -11,6 +11,7 @@ Run: python -m ouroboros.check_tasks [task ids]
 """
 from __future__ import annotations
 
+import json
 import shutil
 import sys
 import tempfile
@@ -77,6 +78,14 @@ def check(task: Task) -> list[str]:
     return problems
 
 
+def record_fair(task: Task) -> None:
+    """Remember that this exact version of the task passed, so the split tool can refuse anything unchecked."""
+    path = task.dir.parent / "fair.json"
+    record = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    record[task.id] = task.fingerprint()
+    path.write_text(json.dumps(record, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+
+
 def main(argv: list[str]) -> int:
     tasks = [load_task(name) for name in argv] if argv else all_tasks(TASK_ROOT)
     failed = 0
@@ -89,6 +98,7 @@ def main(argv: list[str]) -> int:
                 print("     " + problem.replace("\n", "\n     "))
         else:
             print(f"OK   {task.id}  [{task.kind}] visible={task.visible_tests} hidden={task.hidden_tests}")
+            record_fair(task)
     print(f"{len(tasks) - failed} of {len(tasks)} tasks are fair")
     return 1 if failed else 0
 

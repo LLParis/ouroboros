@@ -8,6 +8,7 @@ tasks/<id>/
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 from dataclasses import dataclass
@@ -34,6 +35,15 @@ class Task:
 
     def copy_repo(self, dest: Path) -> None:
         shutil.copytree(self.dir / "repo", dest, dirs_exist_ok=True)
+
+    def fingerprint(self) -> str:
+        """A hash of everything that decides a run's outcome: task.json, the project, the hidden tests and the
+        reference solution. A saved result whose task has changed since is not reused."""
+        digest = hashlib.sha256()
+        for path in sorted(self.dir.rglob("*")):
+            if path.is_file() and "build" not in path.relative_to(self.dir).parts:
+                digest.update(path.relative_to(self.dir).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+        return digest.hexdigest()[:16]
 
 
 def load_task(task_id: str, root: Path = TASK_ROOT) -> Task:

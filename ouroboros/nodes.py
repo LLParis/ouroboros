@@ -36,6 +36,8 @@ VERIFY_ASK = ('List every requirement stated in the issue and in the header comm
               'decide whether the current code meets it. Reply only with JSON: {"requirements": [{"requirement": '
               '"<short>", "met": true or false, "why": "<one sentence naming the code that shows it>"}]}')
 
+PROBE_REPAIRS = 2   # repair tries one set of failing new tests gets before the passing version ships
+
 PROBE_PROMPT = """You test a fix to a small C or C++ project. The visible tests already pass.
 
 Hidden tests check every requirement stated in the issue and in the comments of the header files. That includes
@@ -687,14 +689,29 @@ def make_nodes(ctx: Ctx) -> dict:
             status, output = check_probes(includes, anchors + pending, state["attempt"])
             still = [one for one in pending if status.get(one["name"]) != "pass"]
             broken = [one for one in anchors if status.get(one["name"]) != "pass"]
-            if (still or broken) and budget_left:
+            repairs = state.get("probe_repairs", 0)
+            unchanged = all((work / name).is_file() and (passing / name).is_file()
+                            and (work / name).read_bytes() == (passing / name).read_bytes() for name in task.editable)
+            # Files left as they were by accident (a reply that was cut off, edit blocks that did not match) are
+            # not a dispute: that try goes back as an ordinary failed repair.
+            deliberate = (unchanged and not state.get("patch_error")
+                          and not state.get("edit_failures") and not state.get("rejected"))
+            if still and not broken and deliberate:
+                # The model looked at the failing new tests and left the code as it was: it disputes them. A test
+                # the model wrote and then would not satisfy is not evidence, so the passing version ships now and
+                # no further attempt is spent on it.
+                return {"verify_ok": True, "probes": [], "probe_anchors": anchors, "base": show_base(),
+                        "probe_stats": [{"attempt": state["attempt"], "event": "probes_disputed",
+                                         "still_failing": len(still)}]}
+            if (still or broken) and budget_left and repairs < params.get("probe_repairs", PROBE_REPAIRS):
                 return {
+                    "probe_repairs": repairs + 1,
                     "verify_ok": False, "status": "running",
                     "base": show_base() + "\n\nAttempts so far:\n" + render_ledger(state["ledger"]),
                     "history": [], "notes": "",
                     "feedback": probe_feedback(still, output, again=True, broken=broken, retry=retry_line(params)),
                 }
-            if still or broken:  # out of budget and the repair was never proven: ship the earlier passing version
+            if still or broken:  # no budget or no repair tries left, and never proven: ship the passing version
                 clear_folder(work)
                 shutil.copytree(passing, work, dirs_exist_ok=True)
                 return {"verify_ok": True, "probes": [], "base": show_base(),
@@ -721,7 +738,7 @@ def make_nodes(ctx: Ctx) -> dict:
         if not failing:
             return {**update, "verify_ok": True, "probes": []}
         return {
-            **update, "verify_ok": False, "status": "running", "probes": failing,
+            **update, "verify_ok": False, "status": "running", "probes": failing, "probe_repairs": 1,
             "base": show_base() + "\n\nAttempts so far:\n" + render_ledger(state["ledger"]),
             "history": [], "notes": "",
             "feedback": probe_feedback(failing, output, again=False, retry=retry_line(params)),
@@ -880,7 +897,9 @@ def probe_feedback(failing: list[dict], output: str, again: bool, broken: list[d
     return (opening + "\n\n" + "\n\n".join(one["code"] for one in failing)[:3500]
             + "\n\nOutput:\n" + (shown.strip() or "the test program crashed before reporting")[:1500]
             + "\n\nIf a test checks something the issue or a header comment really requires, fix the code so it "
-              "passes. Do not break the visible tests. " + retry)
+              "passes. Do not break the visible tests. If a test expects something the issue and the header comments do "
+              "not require, the test is wrong: send every file back exactly as it is now and the test is dropped. "
+            + retry)
 
 
 def unmet_requirements(text: str, limit: int = 6) -> list[str]:

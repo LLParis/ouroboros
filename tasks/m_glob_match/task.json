@@ -1,2 +1,0 @@
-{"family": "glob", "kind": "logic", "issue": "glob_match() rejects some names it should accept, mostly around bracket classes. include/glob.hpp gives the complete pattern language and the speed requirement. Make the matcher follow it for every pattern and text.", "editable": ["src/glob.cpp", "include/glob.hpp"], "visible_tests": 7, "hidden_tests": 6}
-

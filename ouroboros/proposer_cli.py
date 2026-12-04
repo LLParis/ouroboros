@@ -187,7 +187,7 @@ class WorkspaceProposer(ClaudeProposer):
     uses_workspace = True
 
     def __init__(self, model: str, cache_path: Path, timeout: int = 3000, program: str = CLAUDE_PROGRAM,
-                 max_turns: int = 80):
+                 max_turns: int = 16):
         super().__init__(model, cache_path, timeout=timeout, program=program)
         self.name = f"claude-workspace:{model}"
         self.workspace: Path | None = None

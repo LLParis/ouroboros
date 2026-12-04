@@ -1,2 +1,0 @@
-{"family": "date_math", "kind": "logic", "issue": "The calendar helpers give wrong weekdays and wrong month arithmetic for some dates, and a scheduling report built on them shows impossible dates. include/date.hpp states the calendar rules and the range of years that must work. Make the implementation correct for that whole range.", "editable": ["src/date.cpp", "include/date.hpp"], "visible_tests": 6, "hidden_tests": 6}
-

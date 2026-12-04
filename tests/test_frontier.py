@@ -791,3 +791,75 @@ def test_the_written_summary_keeps_the_table_of_attempts(tmp_path):
     assert "SUMMARY-TEXT the product was returned." in second
     table = second[second.index("Attempts so far:"):second.index("Summary of the work so far:")]
     assert "Start: " in table and "Attempt 1: changed src/add.cpp; result " in table
+
+
+# ---- resume and pool safety ------------------------------------------------------
+
+def test_a_saved_run_is_reused_only_while_its_task_is_unchanged(tmp_path):
+    task = make_task(tmp_path, "alpha")
+    first = run_one(G.to_spec(dict(G.SEED), MODEL), task, 0, patches(GOOD), tmp_path / "out")
+    assert first["solved"] and first["task_fingerprint"] == task.fingerprint()
+    again = run_one(G.to_spec(dict(G.SEED), MODEL), task, 0, patches(BAD, BAD, BAD, BAD, BAD, BAD), tmp_path / "out")
+    assert again == first  # same task: the saved run comes back, no model call
+    before = task.fingerprint()
+    (task.dir / "hidden" / "extra.txt").write_text("a hidden test changed", encoding="utf-8")
+    changed = load_task("alpha", tmp_path / "bank")
+    assert changed.fingerprint() != before
+    rerun = run_one(G.to_spec(dict(G.SEED), MODEL), changed, 0, patches(BAD, BAD, BAD, BAD, BAD, BAD), tmp_path / "out")
+    assert not rerun["solved"] and rerun["task_fingerprint"] == changed.fingerprint()
+
+
+def test_a_search_refuses_to_resume_on_other_tasks_or_another_model(tmp_path):
+    splits = {"dev": [make_task(tmp_path, "alpha")], "selection": [SMOKE], "final": [SMOKE]}
+    settings = Settings(model=MODEL, rounds=0)
+    Search(tmp_path / "out", ScriptedLLM(worker), ScriptedProposer([]), splits, settings).save()
+    with pytest.raises(ValueError, match="other development tasks"):
+        Search(tmp_path / "out", ScriptedLLM(worker), ScriptedProposer([]),
+               {**splits, "dev": [make_task(tmp_path, "beta")]}, settings)
+    with pytest.raises(ValueError, match="started with"):
+        Search(tmp_path / "out", ScriptedLLM(worker), ScriptedProposer([]), splits, Settings(model="llamacpp:other"))
+    Search(tmp_path / "out", ScriptedLLM(worker), ScriptedProposer([]), splits, settings)  # same setup resumes
+
+
+def test_several_finalists_share_the_gate_s_evidence_budget():
+    base = [{"task": t, "seed": s, "solved": False, "tokens_in": 100, "tokens_out": 0} for t in "abcde" for s in (0, 1)]
+    cand = [{**r, "solved": True} for r in base]
+    assert compare(base, cand).promote                    # 5 wins, no loss: p = 1/32 <= 0.10
+    assert not compare(base, cand, 0.10 / 4).promote      # four finalists: each needs p <= 0.025
+    assert compare(base, cand, 0.10 / 3).promote          # three finalists: p <= 0.033 holds
+
+
+def test_the_split_tool_leaves_out_tasks_without_a_current_fairness_record(tmp_path, monkeypatch):
+    runner_dir = str(ROOT / "experiments")
+    sys.path.insert(0, runner_dir)
+    try:
+        import hard_splits
+    finally:
+        sys.path.remove(runner_dir)
+    bank = tmp_path / "tasks"
+    for name in ("xb_one", "xm_two", "xn_three"):
+        make_task(tmp_path, name)
+        shutil.move(str(tmp_path / "bank" / name), str(bank / name))
+    splits = bank / "splits.json"
+    splits.write_text(json.dumps({"dev": [], "selection": [], "final": []}), encoding="utf-8")
+    fair = {"xb_one": load_task("xb_one", bank).fingerprint(), "xm_two": "stale"}
+    (bank / "fair.json").write_text(json.dumps(fair), encoding="utf-8")
+    monkeypatch.setattr(hard_splits, "SPLITS_FILE", splits)
+    monkeypatch.setattr(hard_splits, "FAIR_FILE", bank / "fair.json")
+    monkeypatch.setattr(hard_splits, "EASY_FILE", bank / "splits_easy.json")
+    monkeypatch.setattr(hard_splits, "all_tasks", lambda: [load_task(n, bank) for n in ("xb_one", "xm_two", "xn_three")])
+    hard_splits.main(["--freeze-dev", "3"])
+    written = json.loads(splits.read_text(encoding="utf-8"))
+    assert written["dev"] == ["xb_one"] and written["dev_frozen"]
+
+
+def test_each_task_gets_a_failure_packet_with_the_attempts_failing_lines_and_diff(tmp_path):
+    search, _ = two_specialists(tmp_path, Settings(model=MODEL, rounds=1, dev_seeds=(0,), tries=1, merge_every=0),
+                                [design(base=0, strategy="- ALPHA-RULE first.")])
+    search.round(1)
+    folder = search.refresh_workspace()[0]
+    packet = (folder / "failure_packets" / "t1_build.md").read_text(encoding="utf-8")
+    assert packet.startswith("# t1_build") and "## c0:" in packet and "## c1:" in packet
+    assert "attempt 0:" in packet and "```diff" in packet          # the plain agent failed alpha: its attempts and diff
+    assert "failure_packets/" in (folder / "README.md").read_text(encoding="utf-8")
+    assert "alpha" not in packet                                     # neutral names only

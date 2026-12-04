@@ -35,7 +35,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from . import archive, digest, meta_improver, skillbank, workspace
-from .gate import compare, one_sided_sign_test
+from .gate import MAX_TOKEN_RATIO, P_MAX, compare, one_sided_sign_test
 from .genome import SEED, GenomeError, describe_change, normalize, to_spec
 from .llm import ScriptedLLM
 from .proposer import merge_prompt, read_reply, system_prompt, user_prompt
@@ -116,11 +116,32 @@ class Search:
         self.source_dir = Path(source_dir) if source_dir else Path(__file__).resolve().parent
         self.path = self.out / "archive.json"
         self.issues = {task.id: task.issue for tasks in splits.values() for task in tasks}
+        layout = {name: sorted(task.id for task in tasks) for name, tasks in splits.items()}
         if self.path.exists():
             self.state = json.loads(self.path.read_text(encoding="utf-8"))
+            # A search resumed with other tasks or another agent model would mix results that do not compare.
+            saved = self.state.get("splits")
+            if saved is not None and saved.get("dev") != layout.get("dev"):
+                raise ValueError(f"{self.path} was started on other development tasks; use a fresh results folder")
+            if self.state["settings"].get("model") != settings.model:
+                raise ValueError(f"{self.path} was started with {self.state['settings'].get('model')}, not "
+                                 f"{settings.model}; use a fresh results folder")
+            # The profile (thinking budget, output cap) is part of the plain agent's id but not of the model name,
+            # so a resume under another OUROBOROS_PROFILE would silently score a different plain agent.
+            entries = self.state.get("entries") or []
+            here = spec_id(to_spec(SEED, settings.model))
+            if entries and entries[0].get("spec") != here:
+                raise ValueError(f"{self.path} was started with plain agent {entries[0].get('spec')}, but this "
+                                 f"process builds {here}; check OUROBOROS_PROFILE (--deep)")
         else:
             self.state = {"proposer": proposer.name, "settings": asdict(settings), "entries": [], "finalists": [],
                           "gates": {}, "champion": None, "final": None}
+        # Selection and untouched may still be filled in after the search starts (the hard pool), never changed.
+        for name, ids in layout.items():
+            before = (self.state.get("splits") or {}).get(name) or []
+            if before and before != ids:
+                raise ValueError(f"the {name} tasks changed since {self.path} was started; use a fresh results folder")
+        self.state["splits"] = layout
         self.state.setdefault("notes", "")
         self.state.setdefault("merged", [])
         self.state.setdefault("merge_failed", {})
@@ -365,6 +386,8 @@ class Search:
         if done:
             return done[0]
         top = self.best()
+        if hasattr(self.proposer, "last_audit"):
+            self.proposer.last_audit = {}  # a mechanical merge calls no improver, so no cost carries over
         pair = self.merge_due(number)
         parent = archive.pick_parent(self.entries, number)
         parent_runs = self.run(self.spec_of(parent), "dev", self.settings.dev_seeds)  # saved runs, no model call
@@ -430,6 +453,11 @@ class Search:
         elif meta["problem"]:
             self.log(f"round {number}: change to the improver's method refused ({meta['problem'][:120]})")
         label = f"merge of #{parents[0]} and #{parents[1]} ({merge})" if parents else f"from #{base['id']}"
+        audit = getattr(self.proposer, "last_audit", None) or {}
+        if audit:
+            entry["improver_cost"] = {key: audit.get(key) for key in ("cost_usd", "turns", "tool_calls", "files_read")}
+            self.log(f"round {number}: improver cost ${audit.get('cost_usd') or 0:.2f}, {audit.get('turns')} turns, "
+                     f"{audit.get('tool_calls')} tool calls, {audit.get('files_read')} files read")
         if spec is None:
             entry.update({"genome": None, "spec": None, "status": "invalid", "reason": reason, "change": "nothing usable"})
             self.log(f"round {number}: no usable design, {label} ({reason[:120]})")
@@ -485,11 +513,15 @@ class Search:
 
     def pick_finalists(self) -> list[int]:
         """The best few by development score, among those that beat the starting agent there. A design that
-        breaks a task the plain agent always solved goes behind every design that does not."""
-        floor = self.entries[0]["dev"]["solved"]
+        breaks a task the plain agent always solved goes behind every design that does not, and so does one that
+        used more than the gate's token limit (MAX_TOKEN_RATIO times the plain agent) on the development set,
+        since the gate would refuse it however much it solved."""
+        floor, base_tokens = self.entries[0]["dev"]["solved"], self.entries[0]["dev"]["tokens"]
         scored = [e for e in self.entries if e["status"] in ("kept", "dropped") and e["dev"]["solved"] > floor]
-        scored.sort(key=lambda e: (len(self.breaks(e)), -e["dev"]["solved"], e["dev"]["tokens"], e["id"]))
+        scored.sort(key=lambda e: (len(self.breaks(e)), e["dev"]["tokens"] > MAX_TOKEN_RATIO * base_tokens,
+                                   -e["dev"]["solved"], e["dev"]["tokens"], e["id"]))
         self.state["finalists"] = [e["id"] for e in scored[:self.settings.finalists]]
+        self.state["settings"]["finalists"] = self.settings.finalists
         self.save()
         return self.state["finalists"]
 
@@ -506,7 +538,11 @@ class Search:
             done += 1
             entry = self.entry(entry_id)
             results = self.run(self.spec_of(entry), "selection", self.settings.gate_seeds)
-            verdict = compare(base, results).as_dict()
+            # Several finalists face the same gate, so each one needs P_MAX divided among them (Bonferroni): the
+            # chance that any of them is promoted by luck stays at P_MAX.
+            p_max = P_MAX / max(1, len(self.state["finalists"]))
+            verdict = compare(base, results, p_max).as_dict()
+            verdict["p_max"] = round(p_max, 4)
             verdict["summary"] = digest.summarize(results)
             self.state["gates"][str(entry_id)] = verdict
             self.save()
@@ -551,8 +587,9 @@ class Search:
         self.save()
         self.log(f"final: #{champion['id']} ({'promoted' if champion['promoted'] else 'not promoted'}) on the "
                  f"untouched tasks: {verdict['base_solved']} -> {verdict['candidate_solved']} of {verdict['runs']}, "
-                 f"wins {verdict['wins']}, losses {verdict['losses']}, p={verdict['p_value']}, "
-                 f"tokens x{verdict['token_ratio']}")
+                 f"wins {verdict['wins']}, losses {verdict['losses']}, broken {verdict['broken']}, "
+                 f"p={verdict['p_weighted']} (losses counted twice), tokens x{verdict['token_ratio']}, "
+                 f"{'would be promoted' if verdict['promote'] else 'would not be promoted'} by the gate rule")
         return verdict
 
     def gate_finished(self) -> bool:

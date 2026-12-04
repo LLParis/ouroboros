@@ -29,9 +29,12 @@ Rules:
 # by the PC's switch script, and OUROBOROS_PROFILE picks which one every experiment in this process uses:
 #   bounded (default)  32K window, 2,048-token thinking budget, all layers on the GPU
 #   native             the model's full 262,144-token window, 16,384-token thinking budget
-# The profile is part of the model name, so it is part of every graph id: runs on the two never mix.
+#   deep               the bounded server (all on the GPU, full speed) with each request asking for an 8,192-token
+#                      thinking budget, and a reply limit large enough that the thinking does not crowd out the patch
+# The profile is part of every graph's parameters, so it is part of every graph id: runs on two profiles never mix.
 PROFILES = {
     "bounded": {"model": "llamacpp:arm-qwen38-q6-text", "num_ctx": 32768, "num_predict": 8192},
+    "deep": {"model": "llamacpp:arm-qwen38-q6-text", "num_ctx": 32768, "num_predict": 12288, "thinking_budget": 8192},
     "native": {"model": "llamacpp:arm-qwen38-q6-native-262k", "num_ctx": 262144, "num_predict": 24576},
 }
 PROFILE = os.environ.get("OUROBOROS_PROFILE", "bounded")

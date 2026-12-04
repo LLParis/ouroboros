@@ -41,8 +41,12 @@ def test_sign_test_and_gate():
     assert stats.gate_accepts(4, 0)
     assert not stats.gate_accepts(3, 0)
     assert not stats.gate_accepts(4, 0, token_ratio=2.5)
-    assert not stats.gate_accepts(5, 1)   # 7/64 = 0.109
-    assert stats.gate_accepts(6, 1)       # 8/128 = 0.0625
+    assert not stats.gate_accepts(6, 1)   # one loss counts twice: 37/256 = 0.145
+    assert stats.gate_accepts(7, 1)       # 46/512 = 0.0898
+    assert not stats.gate_accepts(7, 1, p_max=0.10 / 3)
+    assert stats.gate_accepts(9, 1, p_max=0.10 / 3)   # 67/2048 = 0.0327
+    assert not stats.gate_accepts(9, 0, broken=1)
+    assert not stats.gate_accepts(5, 1, loss_weight=1)  # 7/64 = 0.109, the old unweighted rule
 
 
 def test_sign_flip_matches_brute_force():
@@ -114,3 +118,15 @@ def test_power_grows_with_effect_and_tasks():
     assert table["15|0.5"]["gate"] > table["15|0.0"]["gate"]
     assert table["60|0.5"]["gate"] > table["15|0.5"]["gate"]
     assert 0.3 < table["60|0.0"]["solved_more"] < 0.6
+
+
+def test_power_unshared_first_try_and_pmax():
+    first = {f"t{i}": 0.15 for i in range(10)}
+    retry = {f"t{i}": 0.2 for i in range(10)}
+    one = stats.power_table(first, retry, random.Random(7), lifts=(0.0, 0.5), sizes=(15, 60), reps=600,
+                            p_max=0.10, share_first_try=False)
+    strict = stats.power_table(first, retry, random.Random(7), lifts=(0.0, 0.5), sizes=(15, 60), reps=600,
+                               p_max=0.10 / 3, share_first_try=False)
+    assert one["15|0.0"]["gate"] <= 0.12
+    assert one["60|0.5"]["gate"] > one["15|0.5"]["gate"]
+    assert strict["15|0.5"]["gate"] <= one["15|0.5"]["gate"]

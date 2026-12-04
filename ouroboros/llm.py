@@ -152,6 +152,10 @@ class OllamaLLM:
             "top_k": 20,
             "max_tokens": params["num_predict"],
         }
+        if params.get("thinking_budget"):
+            # llama.cpp lets one request replace the server's thinking budget under this name (measured on this PC:
+            # 3,216 characters of thinking with the 2,048 default, 11,244 with 8,192 asked per request).
+            payload["thinking_budget_tokens"] = params["thinking_budget"]
         if json_mode:
             payload["response_format"] = {"type": "json_object"}
         key = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()

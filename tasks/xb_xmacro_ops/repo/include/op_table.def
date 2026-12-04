@@ -1,0 +1,25 @@
+// The instruction table. One row per instruction:
+//
+//     OP(id, code, mnemonic, arity, operand)
+//
+//   id        the enumerator in vm::Op
+//   code      the byte that stands for the instruction in a program; codes are unique
+//             but need not be consecutive or start at any particular value
+//   mnemonic  its name in assembly text
+//   arity     how many values it needs on the stack
+//   operand   1 when one operand byte follows the code in a program, otherwise 0
+//
+// The file is included wherever a list of all instructions is needed, with OP defined
+// for the purpose at hand. The order of the rows is "table order".
+OP(kPush, 0x01, "push", 0, 1)
+OP(kPop, 0x02, "pop", 1, 0)
+OP(kDup, 0x03, "dup", 1, 0)
+OP(kSwap, 0x04, "swap", 2, 0)
+OP(kAdd, 0x10, "add", 2, 0)
+OP(kSub, 0x11, "sub", 2, 0)
+OP(kMul, 0x12, "mul", 2, 0)
+OP(kDiv, 0x13, "div", 2, 0)
+OP(kNeg, 0x14, "neg", 1, 0)
+OP(kJumpZero, 0x21, "jmpz", 1, 1)
+OP(kJump, 0x20, "jmp", 0, 1)
+OP(kHalt, 0x3f, "halt", 0, 0)

@@ -34,8 +34,14 @@ def _trim(update: dict) -> dict:
 def run_one(spec: dict, task: Task, seed: int, llm, out_root: Path, engine: str = "langgraph") -> dict:
     run_dir = Path(out_root) / "runs" / spec_id(spec) / task.id / f"s{seed}"
     done = run_dir / "result.json"
+    fingerprint = task.fingerprint()
     if done.exists():
-        return json.loads(done.read_text(encoding="utf-8"))
+        saved = json.loads(done.read_text(encoding="utf-8"))
+        # Reuse a saved run only if it was made on this very task with this engine. Results saved before the
+        # fingerprint existed carry none and are reused as they are.
+        if saved.get("task_fingerprint", fingerprint) == fingerprint and saved.get("engine", engine) == engine:
+            return saved
+        shutil.rmtree(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     home = Path(tempfile.mkdtemp(prefix="ouro-", dir="/tmp"))
     work = home / "work"
@@ -64,6 +70,7 @@ def run_one(spec: dict, task: Task, seed: int, llm, out_root: Path, engine: str 
             "kind": task.kind,
             "seed": seed,
             "engine": engine,
+            "task_fingerprint": fingerprint,
             "solved": passed and hidden_ok,
             "visible_ok": passed,
             "hidden_ok": hidden_ok,

@@ -21,7 +21,7 @@ and at the end imp@k = best total after k rounds minus G0's total, the sums of G
 each arm spent, and the paired task-level comparison of the two arms' best designs. With --gate each arm's best
 designs also face the gate on the selection tasks. The untouched tasks are never run here.
 
-Run: ./wsl.sh -u experiments/imp_at_k.py --k 8 --evolved-from results/main/archive.json [--gate]
+Run: bash tools/gpu_turn.sh ouroboros-imp-at-k --deep ./wsl.sh -u experiments/imp_at_k.py --k 8 --evolved-from results/stage1/archive.json [--gate --finalists 1]
 """
 from __future__ import annotations
 
@@ -34,20 +34,34 @@ from pathlib import Path
 from common import MODEL, RESULTS, logger, write_json
 from improve import IMPROVER, TimeCap, make_proposer, run_progress
 from ouroboros import archive, meta_improver
-from ouroboros.genome import task_words
+from ouroboros.genome import SEED, task_words, to_spec
 from ouroboros.llm import OllamaLLM
 from ouroboros.search import Search, Settings, by_task
 from ouroboros.skillbank import SkillBank
+from ouroboros.spec import spec_id
 from ouroboros.tasks import all_tasks, load_split
 
 OUT = RESULTS / "imp_at_k"
 ARMS = ("meta_v0", "meta_v1")
 
 
-def evolved_method(archive_path: Path, version: int | None = None) -> dict:
+def check_profile_match(state: dict, archive_path: Path, model: str = MODEL) -> None:
+    """Refuse to run imp@k under a different OUROBOROS_PROFILE than the archive that evolved meta_v1."""
+    entries = state.get("entries") or []
+    if entries:
+        source_spec = entries[0].get("spec")
+        here = spec_id(to_spec(SEED, model))
+        if source_spec and source_spec != here:
+            raise SystemExit(f"{archive_path} was started with plain agent {source_spec}, but this process builds "
+                             f"{here}; check OUROBOROS_PROFILE (--deep)")
+
+
+def evolved_method(archive_path: Path, version: int | None = None, check_profile: bool = True) -> dict:
     """The playbook and analyzer of one method version from an earlier run. By default the version in use when
     that run ended. Refuses a run whose method never changed: there would be nothing to compare."""
     state = json.loads(Path(archive_path).read_text(encoding="utf-8"))
+    if check_profile:
+        check_profile_match(state, Path(archive_path))
     meta = state["meta"]
     wanted = meta["active"] if version is None else version
     found = next((v for v in meta["versions"] if v["id"] == wanted), None)
@@ -192,6 +206,7 @@ def main(argv=None) -> int:
     parser.add_argument("--version", type=int, default=None, help="method version to take (default: the active one)")
     parser.add_argument("--proposer", default=IMPROVER)
     parser.add_argument("--gate", action="store_true", help="also gate each arm's best designs on the selection tasks")
+    parser.add_argument("--finalists", type=int, default=1, help="finalists sent to --gate (default 1, matching Stage 1)")
     parser.add_argument("--one", action="store_true", help="do one round for each arm and stop")
     parser.add_argument("--minutes", type=float, default=0, help="stop after the run that finishes past this cap")
     parser.add_argument("--out", default=str(OUT))
@@ -206,7 +221,7 @@ def main(argv=None) -> int:
     deadline = time.time() + args.minutes * 60 if args.minutes else None
     proposers = {name: make_proposer(args.proposer, llm, out / name) for name in ARMS}
     arms = make_arms(out, llm, proposers, splits, methods, args.k, log, banned=task_words(splits["dev"], all_tasks()),
-                     on_result=run_progress(log, deadline), model=MODEL)
+                     on_result=run_progress(log, deadline), model=MODEL, finalists=args.finalists)
     try:
         run_rounds(arms, args.k, args.one)
         if args.gate and all(rounds_done(search) >= args.k for search in arms.values()):

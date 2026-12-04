@@ -49,6 +49,7 @@ class AgentState(TypedDict, total=False):
     verify_ok: bool
     verify_rounds: int
     probes: list[dict]          # new tests that failed and still have to pass before a repair ships
+    probe_repairs: int          # repair tries spent on the current set of failing new tests
     probe_includes: list[str]
     probe_anchors: list[dict]   # new tests that passed when written; a repair must keep them green
 

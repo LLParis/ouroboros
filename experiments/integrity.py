@@ -9,7 +9,7 @@ A run is consistent when:
 This exists because a resumed outer loop once replayed saved inner runs under the wrong task (see the deviation
 log). Any run that fails here must be deleted and rerun.
 
-Run: ./wsl.sh experiments/integrity.py [--delete]
+Run: ./wsl.sh experiments/integrity.py [--out results/stage1] [--delete]
 """
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ from ouroboros.tasks import TASK_ROOT, load_task
 
 RUNS = RESULTS / "main" / "runs"
 TEST_NAME_RE = re.compile(r"\bTEST\((\w+)\)")
+SHELL_TEST_RE = re.compile(r"^\s*check\s+(\w+)\s", re.MULTILINE)  # shell test scripts (xb_header_deps rebuild.sh)
 
 
 def test_names(task_id: str) -> set[str]:
@@ -33,6 +34,8 @@ def test_names(task_id: str) -> set[str]:
     for path in (TASK_ROOT / task_id / "repo").rglob("*"):
         if path.is_file() and path.suffix in {".cpp", ".c", ".cc", ".hpp", ".h"}:
             names.update(TEST_NAME_RE.findall(path.read_text(encoding="utf-8", errors="replace")))
+        elif path.is_file() and path.suffix == ".sh":
+            names.update(SHELL_TEST_RE.findall(path.read_text(encoding="utf-8", errors="replace")))
     return names
 
 
@@ -42,7 +45,11 @@ def problems_of(run_dir: Path, known_tests: dict[str, set[str]]) -> list[str]:
     found = []
     if result["task"] != task_id or result["seed"] != seed:
         found.append(f"result says {result['task']} s{result['seed']}")
+    if result.get("spec", run_dir.parent.parent.name) != run_dir.parent.parent.name:
+        found.append(f"result says graph {result['spec']}")
     task = load_task(task_id)
+    if result.get("task_fingerprint", task.fingerprint()) != task.fingerprint():
+        found.append("task changed since this run")
     chat_file = run_dir / "chat.json.gz"
     if chat_file.exists():
         chat = json.loads(gzip.open(chat_file, "rt", encoding="utf-8").read())
@@ -68,9 +75,11 @@ def problems_of(run_dir: Path, known_tests: dict[str, set[str]]) -> list[str]:
 
 def main() -> int:
     delete = "--delete" in sys.argv
+    runs = Path(sys.argv[sys.argv.index("--out") + 1]) / "runs" if "--out" in sys.argv else RUNS
+    print(f"checking {runs}")
     known: dict[str, set[str]] = {}
     bad, total = [], 0
-    for run_dir in sorted(RUNS.glob("*/*/s*")):
+    for run_dir in sorted(runs.glob("*/*/s*")):
         if not (run_dir / "result.json").exists():
             continue
         total += 1

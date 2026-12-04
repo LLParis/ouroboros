@@ -1,0 +1,18 @@
+# Build-time settings of tally. tools/gen_config.sh turns this file into the header
+# build/gen/config.hpp, which the sources include as "config.hpp".
+#
+# Each setting is one line:   NAME  TYPE  VALUE
+# NAME is in upper case; the header declares the setting in namespace cfg under the same
+# name in lower case. TYPE is one of
+#   int     VALUE is a decimal integer, possibly negative      -> inline constexpr int
+#   char    VALUE is one character                             -> inline constexpr char
+#   string  VALUE is the rest of the line after TYPE, without the blanks around it; it
+#           may hold blanks, quotes and backslashes            -> inline constexpr const char*
+# Every constant has exactly the value written here. Empty lines, and lines whose first
+# non-blank character is '#', are comments.
+
+APP_NAME       string  tally
+VERSION_MAJOR  int     2
+VERSION_MINOR  int     7
+MAX_ITEMS      int     64
+SEPARATOR      char    ,

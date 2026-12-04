@@ -49,8 +49,9 @@ def run_build(task: Task, work: Path, log: Path) -> dict:
 
 
 def parse_tests(output: str, expected: int) -> dict:
-    passed = sorted(set(PASS_RE.findall(output)))
-    failed = sorted(set(FAIL_RE.findall(output)) - set(passed))
+    # A matching FAIL always wins over PASS if both appear for the same test name.
+    failed = sorted(set(FAIL_RE.findall(output)))
+    passed = sorted(set(PASS_RE.findall(output)) - set(failed))
     reported = len(passed) + len(failed)
     return {
         "passed": len(passed),

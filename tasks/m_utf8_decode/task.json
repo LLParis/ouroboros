@@ -1,2 +1,0 @@
-{"family": "utf8", "kind": "memory", "issue": "The UTF-8 helpers crash under AddressSanitizer on some inputs that do not end in a NUL byte, and they disagree with the Unicode rules on malformed text. include/utf8.hpp states exactly what each function must do, for any input. Make the implementation match it.", "editable": ["src/utf8.cpp"], "visible_tests": 6, "hidden_tests": 7, "sanitized": true}
-

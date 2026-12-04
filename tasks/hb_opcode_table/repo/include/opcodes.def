@@ -1,0 +1,29 @@
+// The instruction set, one line per instruction, in the order of their
+// numbers: the first line is instruction 0.
+//
+//   OP(enumerator, mnemonic, operand words)
+//
+// This file is the only place where the set is written down. Whatever else
+// depends on it (numbers, names, operand counts) has to agree with it for
+// every line, in this order.
+//
+// Stack effects are written "before -- after", top of the stack on the right.
+// n is the operand word of the instruction.
+
+OP(Push,  "push",  1)  //       -- n
+OP(Pop,   "pop",   0)  //     a --
+OP(Dup,   "dup",   0)  //     a -- a a
+OP(Swap,  "swap",  0)  //   a b -- b a
+OP(Add,   "add",   0)  //   a b -- a+b
+OP(Sub,   "sub",   0)  //   a b -- a-b
+OP(Mul,   "mul",   0)  //   a b -- a*b
+OP(Div,   "div",   0)  //   a b -- a/b   rounded toward zero; b == 0 is an error
+OP(Mod,   "mod",   0)  //   a b -- a%b   has the sign of a;   b == 0 is an error
+OP(Neg,   "neg",   0)  //     a -- -a
+OP(Load,  "load",  1)  //       -- v     v is the value of slot n
+OP(Store, "store", 1)  //     a --       slot n becomes a
+OP(Jmp,   "jmp",   1)  //       --       execution continues at word n
+OP(Jz,    "jz",    1)  //     a --       continues at word n when a == 0; a is
+                       //                taken off the stack in both cases
+OP(Print, "print", 0)  //     a --       a is appended to the output
+OP(Halt,  "halt",  0)  //       --       execution ends

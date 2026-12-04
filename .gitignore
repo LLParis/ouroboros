@@ -5,3 +5,8 @@ tasks/_authoring/
 results/**/workspace/
 results/**/*.tmp
 results/
+HANDOFF.md
+OPEN_ITEMS.md
+CLAUDE.md
+VISION.md
+docs/STAGE2_PLAYBOOK.md

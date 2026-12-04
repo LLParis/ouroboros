@@ -59,7 +59,7 @@ def run(command: str, work: Path | str, seconds: int = 60, mem_kb: int = DEFAULT
         f"OURO_CMD={command}",
     ]
     env += [f"{k}={v}" for k, v in (extra_env or {}).items()]
-    argv = ["env", "-i", *env, "unshare", "-Urnm", "--", "bash", "-c", WRAPPER]
+    argv = ["env", "-i", *env, "unshare", "-Urnmp", "--fork", "--mount-proc", "--", "bash", "-c", WRAPPER]
     try:
         done = subprocess.run(
             argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -78,7 +78,8 @@ def run(command: str, work: Path | str, seconds: int = 60, mem_kb: int = DEFAULT
 def available() -> bool:
     """True when this machine can create the namespaces the sandbox needs."""
     try:
-        probe = subprocess.run(["unshare", "-Urnm", "--", "true"], capture_output=True, timeout=10)
+        probe = subprocess.run(["unshare", "-Urnmp", "--fork", "--mount-proc", "--", "true"],
+                               capture_output=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         return False
     return probe.returncode == 0 and os.name == "posix"
